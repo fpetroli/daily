@@ -196,7 +196,7 @@ async def test_downstream_proposal_then_created_with_the_message_times(repos, pa
 
     parser.answer_with(model)
 
-    proposal = await say(turn, "add gym tomorrow at 6 pm")
+    proposal = await say(turn, "add gym tomorrow from 6 to 7 pm")
     done = await say(turn, "yes")
 
     assert proposal.reply.quick_replies == ("Yes", "No") and proposal.reply.expects_reply

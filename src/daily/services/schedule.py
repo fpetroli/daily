@@ -199,12 +199,19 @@ def create_event(
 
     With `start` the end comes, in order, from `duration_minutes` (it wins over an explicit
     `end`: the code does the arithmetic, never the model), from `end`, from the title's usual
-    duration; if there is none, the duration is asked. Without `start` the "before"
+    duration; if there is none, the duration is asked. With `end` alone ("it ends at 21") the
+    start is the end minus the duration, said or usual. Without either the "before"
     resolution runs on day `date`. `with_gap` answers the "with or without a break"
     question: without it the outcome is `NeedsGapConfirmation` and nothing is written.
     `anchor_time` (`HH:MM`) is the time of the rule's anchor when it is not in the schedule:
     whoever answers "what time is it at?" passes it here, with no pending state.
     """
+    if start is None and end is not None:
+        defaults = repos.event_defaults.get_by_title(title)
+        usual = defaults.typical_duration_minutes if defaults is not None else None
+        duration = duration_minutes if duration_minutes is not None else usual
+        if duration is not None:
+            start = add_minutes_to_iso(end, -duration)
     if start is not None:
         if duration_minutes is not None:
             end = add_minutes_to_iso(start, duration_minutes)

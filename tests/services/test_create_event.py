@@ -178,6 +178,26 @@ def test_start_without_end_duration_or_usual_duration_asks_duration(repos):
     assert repos.schedule.events_for_date(DAY) == []
 
 
+def test_end_alone_with_the_usual_duration_computes_the_start(repos):
+    repos.event_defaults.upsert("nap", typical_duration_minutes=30)
+
+    outcome = create(repos, "nap", end=f"{DAY}T21:00")
+
+    saved = repos.schedule.get_by_id(outcome.event_id)
+    assert (saved.start, saved.end) == (f"{DAY}T20:30", f"{DAY}T21:00")
+
+
+def test_end_alone_with_a_said_duration_computes_the_start(repos):
+    outcome = create(repos, "nap", end=f"{DAY}T21:00", duration_minutes=45)
+
+    saved = repos.schedule.get_by_id(outcome.event_id)
+    assert (saved.start, saved.end) == (f"{DAY}T20:15", f"{DAY}T21:00")
+
+
+def test_end_alone_without_any_duration_asks_the_time(repos):
+    assert create(repos, "nap", end=f"{DAY}T21:00") == InsufficientInfo(missing="start")
+
+
 def test_downstream_proposals_after_placing_the_anchor_are_a_list(repos):
     rule(repos, "shower", "gym", "after", offset_minutes=0)
     rule(repos, "stretching", "gym", "before", offset_minutes=10)

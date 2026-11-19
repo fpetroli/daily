@@ -8,6 +8,11 @@ the schedule. Even if Agno itself fails, `TurnService.handle` answers with a fix
 The history is the Agno workflow's own, in memory: (message, reply) pairs. The parser always
 receives the last `_MAX_HISTORY_RUNS` exchanges, not only after a pending question.
 
+The model's call is checked against the conversation before it is executed (`repair`), and
+the history keeps the checked call: the answer to a question takes back the values of the
+call it completes, and "after" alone refers to the last event added or moved. Both come from
+the same history the model sees, with no state of their own.
+
 Some buttons skip the model (`choose`): their choice is executed as it is and told with the
 same templates. It goes in the turn log, not in the history.
 
@@ -27,6 +32,7 @@ from agno.workflow import Step, StepInput, StepOutput, Workflow
 
 from daily.agent.execute import execute
 from daily.agent.parser import Exchange, ParseFailure, Parser, ParseRequest
+from daily.agent.repair import Conversation, LastEvent, repair
 from daily.agent.results import (
     Choice,
     Executed,
@@ -37,7 +43,15 @@ from daily.agent.results import (
     ParseFailed,
     kind_of,
 )
-from daily.agent.schemas import NoActionCall, RemoveEventRuleCall, ToolCall
+from daily.agent.schemas import (
+    AddEventCall,
+    AddEventRelativeCall,
+    NoActionCall,
+    RemoveEventRuleCall,
+    ToolCall,
+    UpdateEventCall,
+    parse_tool_call,
+)
 from daily.agent.templates import GENERIC, Reply, render
 from daily.domain.models import EventRule
 from daily.services.context import Repositories
@@ -144,6 +158,43 @@ class TurnService:
         self._shown_habit = execution.habit if isinstance(execution, Executed) else None
         return execution
 
+    def _conversation(self, request: ParseRequest, run_context: RunContext) -> Conversation:
+        """The conversation the call is checked against: the exchanges the model sees, with
+        the call each of them executed."""
+        turns = self._recent_calls()
+        last = (run_context.session_state or {}).get(LAST_REPLY) or {}
+        asked = bool(last.get("expects_reply")) and bool(request.history)
+        return Conversation(
+            message=request.message,
+            history=request.history,
+            question=request.history[-1].reply if asked else None,
+            pending=turns[-1][0] if asked and turns else None,
+            last_event=next(
+                (event for call, reply in reversed(turns) if (event := _event_of(call, reply))),
+                None,
+            ),
+        )
+
+    def _recent_calls(self) -> list[tuple[ToolCall | None, str]]:
+        """(call, reply) of the runs in the history, oldest first: the call as the parse step
+        left it, already checked."""
+        runs = self._workflow.db.get_runs(
+            session_id=self._session_id, sort_by="created_at", sort_order="asc"
+        )
+        turns = []
+        for run in runs[-_MAX_HISTORY_RUNS:]:
+            steps = {result.step_name: result.content for result in run.step_results or []}
+            if "respond" not in steps:
+                continue
+            call = None
+            if isinstance(steps.get("parse"), dict):
+                try:
+                    call = parse_tool_call(steps["parse"])
+                except Exception:
+                    call = None
+            turns.append((call, str(steps["respond"])))
+        return turns
+
     # --- turn log and history cap -------------------------------------------------
 
     def _log_turn(
@@ -218,6 +269,8 @@ class TurnService:
                 history=_recent_exchange(step_input),
             )
             result = await self._parser.parse(request)
+            if not isinstance(result, ParseFailure):
+                result = repair(result, self._conversation(request, run_context))
         except Exception as error:  # the parser must not stop the turn
             logger.exception("The parse step raised")
             result = ParseFailure("error", type(error).__name__)
@@ -270,6 +323,22 @@ def _call_of(execution: Execution | None) -> ToolCall | None:
             return call
         case _:
             return None
+
+
+def _event_of(call: ToolCall | None, reply: str) -> LastEvent | None:
+    """The event a turn added or moved, read from its call, if the reply says it was done."""
+    if not reply.startswith("Done:"):
+        return None
+    match call:
+        case AddEventCall(title=str() as title):
+            return LastEvent(title, call.date, call.time)
+        case AddEventRelativeCall(title=str() as title):
+            return LastEvent(title, call.date, None)
+        case UpdateEventCall(event_description=str() as description):
+            return LastEvent(
+                call.new_title or description, call.new_date or call.event_date, call.new_time
+            )
+    return None
 
 
 def _recent_exchange(step_input: StepInput) -> tuple[Exchange, ...]:
