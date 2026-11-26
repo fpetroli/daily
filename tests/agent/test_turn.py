@@ -775,3 +775,23 @@ async def test_a_no_to_a_proposal_gets_ok_but_not_when_cold(repos, parser, turn)
     assert declined.reply.text.startswith("Ok, I changed nothing.")
     assert cold.reply.text.startswith("I didn't understand what to do")
     assert titles_on(repos, TODAY) == ["gym"]
+
+
+# --- a move onto the event next to it --------------------------------------------------
+
+
+async def test_the_buttons_of_an_overlap_move_or_leave_the_other_event(repos, parser, turn):
+    add_event(repos, "nap", f"{TODAY}T21:30", f"{TODAY}T22:00")
+    add_event(repos, "reading", f"{TODAY}T22:00", f"{TODAY}T22:30")
+    parser.then({"tool": "update_event", "event_description": "reading", "shift_minutes": -30})
+
+    moved = await say(turn, "move reading 30 min earlier")
+    left = await turn.choose(moved.reply.choices[2], "Leave it", now=NOW)
+    chosen = await turn.choose(moved.reply.choices[0], "Move nap", now=NOW)
+
+    assert left.reply.text.startswith("Ok, I changed nothing.")
+    assert chosen.reply.text == 'Done: I moved "nap" to today from 21:00 to 21:30.'
+    assert [(e.title, e.start[11:]) for e in repos.schedule.events_for_date(TODAY)] == [
+        ("nap", "21:00"),
+        ("reading", "21:30"),
+    ]

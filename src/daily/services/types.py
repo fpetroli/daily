@@ -31,6 +31,18 @@ CascadeCandidate = EventInfo
 
 
 @dataclass(frozen=True, slots=True)
+class CascadeMove:
+    """A derived event to move with its parent: where it is and where it would go."""
+
+    event_id: str
+    title: str
+    start: str
+    end: str
+    new_start: str
+    new_end: str
+
+
+@dataclass(frozen=True, slots=True)
 class RuleProposal:
     """Downstream candidate from `event_rules`: always proposed, never created on its own."""
 

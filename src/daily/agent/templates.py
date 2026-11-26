@@ -35,6 +35,9 @@ from daily.agent.schemas import (
     AddEventRuleCall,
     CheckOverlapCall,
     DismissHabitCall,
+    NoActionCall,
+    RemoveEventCall,
+    UpdateEventCall,
 )
 from daily.domain.models import EventDefault, EventRule, ScheduleEvent
 from daily.domain.timeutil import (
@@ -406,16 +409,52 @@ def _updated(outcome: EventUpdated, today: date) -> Reply:
         )
     else:
         text = f"Done: {_q(outcome.original_title)} is now called {_q(outcome.title)}."
+    shift = minutes_between_iso(outcome.original_start, outcome.start)
+    if outcome.cascade_candidates:
+        if outcome.conflicts:
+            text += f" Warning: it overlaps with {_titles(outcome.conflicts)}."
+        candidate = outcome.cascade_candidates[0]
+        span = _span(candidate.new_start, candidate.new_end)
+        text += f" Shall I also move {_q(candidate.title)} {span}?"
+        return Reply(text, YES_NO, expects_reply=True)
     if outcome.conflicts:
         text += f" Warning: it overlaps with {_titles(outcome.conflicts)}."
-    if outcome.cascade_candidates:
-        shift = minutes_between_iso(outcome.original_start, outcome.start)
-        candidate = outcome.cascade_candidates[0]
-        new_start = add_minutes_to_iso(candidate.start, shift)
-        new_end = add_minutes_to_iso(candidate.end, shift)
-        text += f" Shall I also move {_q(candidate.title)} {_span(new_start, new_end)}?"
-        return Reply(text, YES_NO, expects_reply=True)
+    neighbours = [c for c in outcome.conflicts if _touched(c, outcome)]
+    if neighbours and shift:
+        return _overlap_after_move(text, neighbours[0], shift)
     return Reply(text)
+
+
+def _touched(other: EventInfo, outcome: EventUpdated) -> bool:
+    """The event was right before or right after the moved one: they move as a block."""
+    return other.end == outcome.original_start or other.start == outcome.original_end
+
+
+def _overlap_after_move(text: str, other: EventInfo, shift: int) -> Reply:
+    """A move that lands on the event next to it: move that one by the same time, delete it,
+    or leave it. The buttons run without the model; a typed "yes" reads like the proposal of
+    a cascade."""
+    new_start, new_end = (
+        add_minutes_to_iso(other.start, shift),
+        add_minutes_to_iso(other.end, shift),
+    )
+    way = "earlier" if shift < 0 else "later"
+    text += (
+        f" Shall I also move {_q(other.title)} {_duration(abs(shift))} {way}, "
+        f"{_span(new_start, new_end)}?"
+    )
+    found = {
+        "event_description": other.title,
+        "event_date": _date_of(other.start).isoformat(),
+        "event_time": _time_of(other.start),
+    }
+    choices = (
+        UpdateEventCall(tool="update_event", shift_minutes=shift, **found),
+        RemoveEventCall(tool="remove_event", **found),
+        NoActionCall(tool="none"),
+    )
+    labels = (f"Move {other.title}", f"Delete {other.title}", "Leave it")
+    return Reply(text, labels, expects_reply=True, choices=choices)
 
 
 def _removed(outcome: EventRemoved, today: date) -> Reply:

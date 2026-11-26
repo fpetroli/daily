@@ -237,3 +237,47 @@ def test_extend_adds_to_the_end_computed_from_other_values(repos):
     update(repos, "lunch", new_start=f"{DAY}T13:30", extend_minutes=15)  # duration 60 kept
 
     assert (saved(repos, event).start, saved(repos, event).end) == (f"{DAY}T13:30", f"{DAY}T14:45")
+
+
+def nap_and_reading(repos):
+    """The reported evening: reading right after the nap, by rule."""
+    rule_id = repos.event_rules.insert_rule(
+        trigger_title="reading", related_title="nap", position="after", offset_minutes=0
+    )
+    nap = add_event(repos, "nap", f"{DAY}T21:30", f"{DAY}T22:00")
+    reading = add_event(
+        repos, "reading", f"{DAY}T22:00", f"{DAY}T22:30",
+        derived_from_event_id=nap.event_id, derived_from_rule_id=rule_id,
+    )  # fmt: skip
+    return nap, reading
+
+
+def test_a_derived_event_already_where_the_rule_puts_it_is_not_proposed(repos):
+    nap_and_reading(repos)
+    update(repos, "reading", shift_minutes=-30)  # reading 21:30-22:00, on the nap
+
+    outcome = update(repos, "nap", shift_minutes=-30)  # nap 21:00-21:30
+
+    assert outcome.cascade_candidates == ()
+
+
+def test_a_derived_event_goes_where_the_rule_puts_it(repos):
+    nap_and_reading(repos)
+    update(repos, "reading", shift_minutes=-15)  # reading 21:45-22:15
+
+    [move] = update(repos, "nap", shift_minutes=-60).cascade_candidates  # nap 20:30-21:00
+
+    assert (move.title, move.new_start, move.new_end) == (
+        "reading", f"{DAY}T21:00", f"{DAY}T21:30",
+    )  # fmt: skip
+
+
+def test_a_derived_event_without_a_rule_moves_by_the_same_shift(repos):
+    parent = add_event(repos, "gym", f"{DAY}T18:00", f"{DAY}T19:00")
+    add_event(
+        repos, "shower", f"{DAY}T19:10", f"{DAY}T19:25", derived_from_event_id=parent.event_id
+    )
+
+    [move] = update(repos, "gym", shift_minutes=30).cascade_candidates
+
+    assert (move.new_start, move.new_end) == (f"{DAY}T19:40", f"{DAY}T19:55")

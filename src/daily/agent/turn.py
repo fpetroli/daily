@@ -147,6 +147,8 @@ class TurnService:
             self._shown_habit = None
 
     def _run_choice(self, choice: Choice, now: datetime) -> Execution:
+        if isinstance(choice, NoActionCall):  # "leave it": the answer to a proposal
+            return NoAction(after_question=True)
         if isinstance(choice, EventRule | UsualTimes):
             outcome = remove_rule_target(self._repos, choice)
             return Executed(_removal_call(choice), outcome)

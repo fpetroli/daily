@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Literal
 
+from daily.domain.models import ScheduleEvent
 from daily.domain.timeband import TimeBand, band_bounds, filter_by_band
 from daily.domain.timeutil import (
     add_minutes_to_iso,
@@ -29,6 +30,7 @@ from daily.services.placement import (
     AnchorNeedsDuration,
     AnchorResolved,
     AnchorUnknown,
+    place_relative_to_boundary,
     resolve_anchor_placement,
 )
 from daily.services.resolver import ResolveError
@@ -36,6 +38,7 @@ from daily.services.rules import compute_rule_proposals, infer_provenance
 from daily.services.types import (
     CandidateInfo,
     CascadeCandidate,
+    CascadeMove,
     CheckOverlapResult,
     ConflictInfo,
     EventInfo,
@@ -274,7 +277,7 @@ class EventUpdated:
     original_end: str
     original_title: str
     conflicts: tuple[ConflictInfo, ...] = ()
-    cascade_candidates: tuple[CascadeCandidate, ...] = ()
+    cascade_candidates: tuple[CascadeMove, ...] = ()
 
 
 def event_day(
@@ -369,6 +372,7 @@ def update_event(
     # recompute.
     moved = start != event.start or end != event.end
     derived = repos.schedule.events_derived_from(event.event_id) if moved else []
+    shift = minutes_between_iso(event.start, start)
 
     return EventUpdated(
         event_id=event.event_id,
@@ -379,7 +383,47 @@ def update_event(
         original_end=event.end,
         original_title=event.title,
         conflicts=tuple(EventInfo.from_event(c) for c in conflicts),
-        cascade_candidates=tuple(EventInfo.from_event(d) for d in derived),
+        cascade_candidates=tuple(
+            move
+            for d in derived
+            if (move := _cascade_move(repos, d, start=start, end=end, shift=shift)) is not None
+        ),
+    )
+
+
+def _cascade_move(
+    repos: Repositories, derived: ScheduleEvent, *, start: str, end: str, shift: int
+) -> CascadeMove | None:
+    """Where a derived event goes when its parent moves to `start`-`end`.
+
+    With the rule it came from (and no usual gap to choose) it goes where the rule puts it,
+    right after or before the parent; otherwise it moves by the parent's `shift`. An event
+    already in that place is not proposed: "move the reading earlier, then the nap earlier"
+    leaves the reading right after the nap."""
+    duration = minutes_between_iso(derived.start, derived.end)
+    rule = (
+        repos.event_rules.get_by_id(derived.derived_from_rule_id)
+        if derived.derived_from_rule_id
+        else None
+    )
+    if (
+        rule is not None
+        and not rule.is_gap
+        and not repos.event_rules.find_gaps_for(rule.related_title, rule.position)
+    ):
+        new_start, new_end = place_relative_to_boundary(
+            boundary=end if rule.position == "after" else start,
+            position=rule.position,
+            offset_minutes=rule.offset_minutes or 0,
+            duration_minutes=duration,
+        )
+    else:
+        new_start = add_minutes_to_iso(derived.start, shift)
+        new_end = add_minutes_to_iso(derived.end, shift)
+    if new_start == derived.start:
+        return None
+    return CascadeMove(
+        derived.event_id, derived.title, derived.start, derived.end, new_start, new_end
     )
 
 

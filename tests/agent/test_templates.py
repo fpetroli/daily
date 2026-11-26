@@ -14,7 +14,7 @@ from daily.agent.results import (
     ParseFailed,
     ScheduleView,
 )
-from daily.agent.schemas import parse_tool_call
+from daily.agent.schemas import NoActionCall, RemoveEventCall, UpdateEventCall, parse_tool_call
 from daily.agent.templates import Reply, day_label, render, rules_reply, undone_text
 from daily.domain.models import EventDefault, EventRule
 from daily.domain.timeband import TimeBand
@@ -56,6 +56,7 @@ from daily.services.schedule import (
     NeedsGapConfirmation,
 )
 from daily.services.types import (
+    CascadeMove,
     CheckOverlapResult,
     EventInfo,
     FreeSlot,
@@ -79,6 +80,13 @@ def show(payload: dict, outcome, habit=None) -> Reply:
 
 def info(title, start, end, event_id="e"):
     return EventInfo(event_id, title, f"{TODAY}T{start}", f"{TODAY}T{end}")
+
+
+def move(title, start, end, new_start, new_end):
+    return CascadeMove(
+        "e", title, f"{TODAY}T{start}", f"{TODAY}T{end}", f"{TODAY}T{new_start}",
+        f"{TODAY}T{new_end}",
+    )  # fmt: skip
 
 
 # --- days ------------------------------------------------------------------------------
@@ -324,8 +332,8 @@ def test_move_reports_conflicts():
     assert "Warning: it overlaps with lunch (19:00-20:00)." in reply.text
 
 
-def test_move_proposes_moving_the_derived_event_by_the_same_interval():
-    outcome = updated(cascade_candidates=(info("shower", "19:00", "19:15"),))
+def test_move_proposes_moving_the_derived_event_where_the_service_puts_it():
+    outcome = updated(cascade_candidates=(move("shower", "19:00", "19:15", "19:30", "19:45"),))
 
     reply = show({"tool": "update_event"}, outcome)
 
@@ -337,13 +345,43 @@ def test_move_backwards_moves_the_derived_event_backwards():
     outcome = updated(
         start=f"{TODAY}T17:00",
         end=f"{TODAY}T18:00",
-        cascade_candidates=(info("shower", "19:00", "19:15"),),
+        cascade_candidates=(move("shower", "19:00", "19:15", "18:00", "18:15"),),
     )
 
     assert (
         'Shall I also move "shower" from 18:00 to 18:15?'
         in show({"tool": "update_event"}, outcome).text
     )
+
+
+def test_a_move_onto_the_event_next_to_it_offers_three_buttons():
+    outcome = updated(
+        title="reading", start=f"{TODAY}T21:30", end=f"{TODAY}T22:00",
+        original_start=f"{TODAY}T22:00", original_end=f"{TODAY}T22:30",
+        original_title="reading", conflicts=(info("nap", "21:30", "22:00"),),
+    )  # fmt: skip
+
+    reply = show({"tool": "update_event"}, outcome)
+
+    assert reply.text == (
+        'Done: I moved "reading" to today from 21:30 to 22:00. Warning: it overlaps with nap '
+        '(21:30-22:00). Shall I also move "nap" 30 min earlier, from 21:00 to 21:30?'
+    )
+    assert reply.quick_replies == ("Move nap", "Delete nap", "Leave it")
+    found = {"event_description": "nap", "event_date": TODAY, "event_time": "21:30"}
+    assert reply.choices == (
+        UpdateEventCall(tool="update_event", shift_minutes=-30, **found),
+        RemoveEventCall(tool="remove_event", **found),
+        NoActionCall(tool="none"),
+    )
+    assert reply.expects_reply
+
+
+def test_a_move_onto_an_event_that_was_not_next_to_it_only_warns():
+    reply = show({"tool": "update_event"}, updated(conflicts=(info("lunch", "19:15", "20:00"),)))
+
+    assert reply.text.endswith("Warning: it overlaps with lunch (19:15-20:00).")
+    assert reply.choices == ()
 
 
 def test_deletion_says_what_was_deleted():
@@ -801,7 +839,7 @@ def test_phrases_the_prompt_teaches_to_recognize_are_the_template_ones():
             ).text,
             show(
                 {"tool": "update_event"},
-                updated(cascade_candidates=(info("shower", "19:00", "19:15"),)),
+                updated(cascade_candidates=(move("shower", "19:00", "19:15", "19:30", "19:45"),)),
             ).text,
             show(
                 {"tool": "remove_event"},
