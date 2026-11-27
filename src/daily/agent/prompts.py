@@ -38,7 +38,8 @@ something at…?", "is there a conflict…?") → check_overlap: it only checks,
 Thursday look") → get_schedule.
 - A question about when the user is free in general ("am I free…", "find me a slot") → \
 get_free_slots.
-- Move, bring forward, lengthen, shorten, rename → update_event.
+- Move, bring forward, lengthen, shorten, rename → update_event. "Move X after Y" with X \
+already in the schedule is update_event with new_anchor_description Y, never a second X.
 - Delete ("delete", "remove", "cancel", "drop", "take off") → remove_event.
 - A rule that ALWAYS or USUALLY holds, with no specific day ("I always…", "it always goes \
 after…", "it always lasts…", "remember that X is at 10") → add_event_rule; forgetting a rule → \
@@ -80,6 +81,9 @@ calendar; omitted is today) and "time" for the time (read from the message, unch
 is written directly with the current year: it is not in the calendar.
 - If the user does not say before or after ("near", "next to"), omit "position". For a \
 recurring free slot with no name, omit "trigger_title".
+- "then add X", "after add X", "add X after" with no event named: add_event_relative with \
+"position" and no "anchor_description" (the app takes the last event added). "Add X after Y \
+for 30 min": 30 minutes is how long X lasts (duration), not a distance from Y.
 - Use "none" ONLY if the message is not about the schedule, or if it is an answer with no \
 pending question. If you understand which action the user wants but some data is missing, \
 still choose the tool and omit the missing fields: the system asks for them.
@@ -146,6 +150,8 @@ TOOL_HELP: dict[str, str] = {
         "it is on now, only if the user says it) and event_time (the time it is at now, to tell "
         "apart events with the same name). New values: new_date (the new day, if it changes; "
         "omitted is the same day), new_time (the new start), new_end_time (the new end), "
+        "new_anchor_description and new_position (to move it right before or after another "
+        'event already in the schedule: "move dinner after the shower" → shower, after), '
         "new_duration_hours and new_duration_minutes, shift_hours and shift_minutes (the shift, "
         "negative to bring forward), extend_hours and extend_minutes (time to add to the "
         'duration, negative to shorten: "lengthen by half an hour"), new_title.'

@@ -316,6 +316,7 @@ def update_event(
     new_title: str | None = None,
     shift_minutes: int | None = None,
     extend_minutes: int | None = None,
+    next_to: tuple[str, str] | None = None,
 ) -> UpdateEventOutcome:
     """Moves or changes an existing event.
 
@@ -328,7 +329,9 @@ def update_event(
     is `new_start` or the existing one and the end is, in order, `new_duration_minutes`,
     `new_end`, the original duration if only the start changed, the existing end.
     `extend_minutes` (signed) is then added to the end computed this way: "make it half an
-    hour longer" does not require knowing the current end.
+    hour longer" does not require knowing the current end. `next_to` is (`position`,
+    boundary): the event keeps its duration and starts at the boundary ("after") or ends at it
+    ("before"); it wins over the other values.
     """
     resolved = repos.resolver.resolve(
         description=event_description,
@@ -342,7 +345,13 @@ def update_event(
     event = resolved.event
     assert event is not None
 
-    if (
+    if next_to is not None:
+        position, boundary = next_to
+        duration = minutes_between_iso(event.start, event.end)
+        start, end = place_relative_to_boundary(
+            boundary=boundary, position=position, offset_minutes=0, duration_minutes=duration
+        )
+    elif (
         shift_minutes is not None
         and new_start is None
         and new_end is None

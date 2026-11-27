@@ -143,3 +143,18 @@
   call: {tool: update_event, event_description: breakfast, shift_minutes: -45}
   moved: [[[breakfast, "{tomorrow}T08:30", "{tomorrow}T09:00"], [breakfast, "{tomorrow}T07:45", "{tomorrow}T08:15"]]]
   reply_has: ["tomorrow"]
+
+- id: update-20
+  say: "Move dinner after doccia"
+  seed: {events: [[dinner, "{today}T19:30", "{today}T20:30"], [doccia, "{today}T18:00", "{today}T18:30"]]}
+  call: {tool: update_event, event_description: dinner, new_anchor_description: doccia, new_position: after}
+  moved: [[[dinner, "{today}T19:30", "{today}T20:30"], [dinner, "{today}T18:30", "{today}T19:30"]]]
+  kind: event_updated
+
+- id: update-21
+  say: "move the gym before the meeting"
+  split: holdout
+  seed: {events: [[gym, "{today}T18:00", "{today}T19:00"], [meeting, "{today}T16:00", "{today}T17:00"]]}
+  call: {tool: update_event, event_description: gym, new_anchor_description: meeting, new_position: before}
+  moved: [[[gym, "{today}T18:00", "{today}T19:00"], [gym, "{today}T15:00", "{today}T16:00"]]]
+  kind: event_updated

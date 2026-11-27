@@ -12,6 +12,7 @@ from daily.agent.results import (
 from daily.agent.schemas import parse_tool_call
 from daily.domain.timeband import TimeBand
 from daily.services.habits import EventPatternProposal
+from daily.services.relative import AnchorNotFound
 from daily.services.rules import (
     AddEventRuleNeedsPosition,
     AddEventRuleSuccess,
@@ -788,3 +789,49 @@ def test_each_write_replaces_the_previous_as_latest(repos):
     run(repos, tool="update_event", event_description="meeting", shift_minutes=30)
 
     assert repos.action_log.latest().kind == "update_event"
+
+
+# --- moving next to another event ------------------------------------------------------
+
+
+def dinner_and_shower(repos):
+    add_event(repos, "dinner", f"{TODAY}T19:30", f"{TODAY}T20:30")
+    add_event(repos, "shower", f"{TODAY}T18:00", f"{TODAY}T18:30")
+
+
+@pytest.mark.parametrize(
+    ("position", "start", "end"), [("after", "18:30", "19:30"), ("before", "17:00", "18:00")]
+)
+def test_move_next_to_another_event_keeps_the_duration(repos, position, start, end):
+    dinner_and_shower(repos)
+
+    result = run(
+        repos, tool="update_event", event_description="dinner",
+        new_anchor_description="shower", new_position=position,
+    )  # fmt: skip
+
+    assert isinstance(result.outcome, EventUpdated)
+    assert (result.outcome.start, result.outcome.end) == (f"{TODAY}T{start}", f"{TODAY}T{end}")
+    assert [e.title for e in repos.schedule.events_for_date(TODAY)].count("dinner") == 1
+
+
+def test_move_next_to_an_event_not_in_the_schedule_changes_nothing(repos):
+    dinner_and_shower(repos)
+
+    result = run(
+        repos, tool="update_event", event_description="dinner",
+        new_anchor_description="gym", new_position="after",
+    )  # fmt: skip
+
+    assert isinstance(result.outcome, AnchorNotFound)
+    assert repos.schedule.events_for_date(TODAY)[-1].start == f"{TODAY}T19:30"
+
+
+def test_move_next_to_an_event_without_before_or_after_asks(repos):
+    dinner_and_shower(repos)
+
+    result = run(
+        repos, tool="update_event", event_description="dinner", new_anchor_description="shower"
+    )
+
+    assert result == MissingField(result.call, "new_position", subject="dinner")

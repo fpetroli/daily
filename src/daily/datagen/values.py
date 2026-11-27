@@ -263,6 +263,8 @@ TYPOS = {
     "remove": ["remvoe", "remov", "rmove", "romove"],
     "cancel": ["cancle", "cancell", "cancl"],
     "forget": ["forgt", "foget", "forgett"],
+    # "l'asta" is the phone's Italian autocorrection of "lasta"
+    "lasts": ["l'asta", "lasta", "lats", "lsts", "lasst"],
 }
 
 

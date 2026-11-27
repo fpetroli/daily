@@ -76,7 +76,8 @@ class UpdateEventCall(_Call):
     `new_date` and `new_time`/`new_end_time` are the same split as in `AddEventCall`: a day
     from the calendar and a time from the message, never a single ISO value composed by the
     model. An omitted `new_date` is the day the event is searched on (`event_date`, or
-    today)."""
+    today). `new_anchor_description` and `new_position` move it right after or before another
+    event ("move dinner after the shower"): the new time is computed by the code."""
 
     tool: Literal["update_event"]
     event_description: str | None = None
@@ -85,6 +86,8 @@ class UpdateEventCall(_Call):
     new_date: IsoDate | None = None
     new_time: TimeOfDay | None = None
     new_end_time: TimeOfDay | None = None
+    new_anchor_description: str | None = None
+    new_position: Position | None = None
     new_duration_hours: DurationHours | None = None
     new_duration_minutes: DurationMinutes | None = None
     shift_hours: ShiftHours | None = None

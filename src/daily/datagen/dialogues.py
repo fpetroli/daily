@@ -544,7 +544,9 @@ def habit(ctx: Context) -> Dialogue:
     """The same event three days in a row: the agent proposes a usual time. yes / no."""
     rng = ctx.rng
     title = ctx.title()
-    start, minutes = pick_time(rng, first=7, last=20), _duration(rng)
+    minutes = _duration(rng)
+    # the usual time must end before midnight: "from 20:45 to 24:20" is not a time
+    start = pick_time(rng, first=7, last=min(20, (23 * 60 - minutes) // 60 - 1))
     turns = []
     for offset in rng.sample(range(1, 7), 3):
         day = ctx.now + timedelta(days=offset)
@@ -587,7 +589,7 @@ def rule_again(ctx: Context) -> Dialogue:
     rng = ctx.rng
     title = ctx.long_title() if rng.random() < 0.5 else ctx.title()
     old_start, old_minutes = pick_time(rng, 7, 12), rng.choice([60, 120, 240, 480, 540])
-    verb = misspell(rng, rng.choice(["remove", "delete"]), chance=0.3)
+    verb = misspell(rng, rng.choice(["remove", "delete"]), chance=0.45)
     removal = rng.choice([
         f"{verb} {title} rule", f"{verb} the {title} rule",
         f"there is a rule about {title}, {verb} it",
@@ -615,9 +617,45 @@ def rule_again(ctx: Context) -> Dialogue:
     )
 
 
+def after_the_last(ctx: Context) -> Dialogue:
+    """An event added, then the next one placed after it, as written on the phone: "After
+    dinner add nanne", "add nanne after dinner for 30 min", or with no event at all ("then add
+    nanne", "after add nanne"): then the reference is left out and the code takes the last
+    event added."""
+    rng = ctx.rng
+    anchor, title = ctx.two_titles()
+    start, minutes = pick_time(rng, first=8, last=19), _duration(rng)
+    first = {"tool": "add_event", "title": anchor, "time": hhmm(start), "duration_minutes": minutes}
+    turns = [Turn(_add(rng, anchor, say_time(rng, start), _for(rng, minutes)), first, "Done:")]
+    duration = _duration(rng, short=True)
+    said = rng.random() < 0.5
+    tail = _for(rng, duration) if said else ""
+    call: Call = {"tool": "add_event_relative", "title": title}
+    verb = rng.choice(["add", "add", "put"])
+    shape = rng.random()
+    if shape < 0.35:
+        message = _join(f"after {anchor}", verb, title, tail)
+        call.update(anchor_description=anchor, position="after")
+    elif shape < 0.55:
+        message = _join(verb, title, f"after {anchor}", tail)
+        call.update(anchor_description=anchor, position="after")
+    else:
+        lead = rng.choice(["then", "after", "after", "next", "before"])
+        message = rng.choice([_join(lead, verb, title, tail), _join(verb, title, lead, tail)])
+        call["position"] = "before" if lead == "before" else "after"
+    if said:
+        call["duration_minutes"] = duration
+    turns.append(Turn(message[0].upper() + message[1:], call, "Done:"))
+    defaults = [] if said else [(title, None, duration)]
+    return Dialogue(turns, defaults=defaults, standalone=True)
+
+
 # --- the conversation moves on ---------------------------------------------------------
 
-_NEW_REQUESTS = ("get_schedule", "get_free_slots", "check_overlap", "add_event_rule")
+_NEW_REQUESTS = (
+    "get_schedule", "get_free_slots", "check_overlap", "add_event_rule", "add_event",
+    "remove_event_rule",
+)  # fmt: skip
 
 
 def ignored_question(ctx: Context) -> Dialogue:
@@ -659,8 +697,9 @@ DIALOGUES: dict[str, tuple[float, Callable[[Context], Dialogue]]] = {
     "missing_event": (0.04, missing_event),
     "missing_change": (0.03, missing_change),
     "habit": (0.04, habit),
-    "rule_again": (0.03, rule_again),
-    "ignored_question": (0.04, ignored_question),
+    "rule_again": (0.05, rule_again),
+    "after_the_last": (0.1, after_the_last),
+    "ignored_question": (0.06, ignored_question),
     "plain_answer": (0.02, plain_answer),
 }
 

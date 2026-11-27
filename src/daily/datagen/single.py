@@ -212,10 +212,15 @@ def add_event_relative(ctx: Context) -> tuple[str, Call]:
         # ", 20 minutes" with no "for" after the anchor is the distance from it
         where = f"{position} {anchor_text}, {say_duration(rng, offset)}"
     shape = rng.random()
-    if shape < 0.6:
+    if shape < 0.55:
         message = _join(verb, said, where, tail)
     elif shape < 0.8:
+        if rng.random() < 0.5:  # "After dinner add nanne", as written on the phone
+            where = where.replace(f"the {anchor}", anchor).replace(f"the {title}", title)
+            said = title
         message = _join(where, verb, said, tail)
+        if rng.random() < 0.5:
+            message = message[0].upper() + message[1:]
     else:
         message = _join(verb, said, tail, where)
     return message, _put(
@@ -282,7 +287,7 @@ def update_event(ctx: Context) -> tuple[str, Call]:
                 f"anticipate {target} by {said}", f"bring forward {target} {said}",
             ])  # fmt: skip
             fields["shift_minutes"] = -amount
-    elif change < 0.72:
+    elif change < 0.68:
         amount = rng.choice(SHIFTS[:9])
         said = say_duration(rng, amount)
         if rng.random() < 0.6:
@@ -295,7 +300,7 @@ def update_event(ctx: Context) -> tuple[str, Call]:
             message = rng.choice([f"shorten {target} by {said}", f"make {target} {said} shorter",
                                   f"cut {target} by {said}"])  # fmt: skip
             fields["extend_minutes"] = -amount
-    elif change < 0.8:
+    elif change < 0.74:
         minutes = rng.choice(EVENT_DURATIONS)
         message = rng.choice([
             f"{target} lasts {say_duration(rng, minutes)}",
@@ -303,11 +308,22 @@ def update_event(ctx: Context) -> tuple[str, Call]:
             f"{target} should take {say_duration(rng, minutes)} instead",
         ])  # fmt: skip
         fields["new_duration_minutes"] = minutes
-    elif change < 0.87:
+    elif change < 0.78:
         end = pick_time(rng, 9, 23)
         message = rng.choice([f"{target} ends {say_time(rng, end)}",
                               f"make {target} end {say_time(rng, end)}"])  # fmt: skip
         fields["new_end_time"] = hhmm(end)
+    elif change < 0.92 and title is not None:
+        # "move dinner after the shower": the new place is next to another event
+        anchor = ctx.title()
+        while anchor == title:
+            anchor = ctx.title()
+        position = rng.choice(["after", "after", "before"])
+        anchor_text = f"the {anchor}" if rng.random() < 0.6 else anchor
+        right = rng.choice(["", "", "right " if position == "after" else "just "])
+        verb = rng.choice(["move", "move", "put", "shift", "push", "reschedule"])
+        message = f"{verb} {target} {right}{position} {anchor_text}"
+        fields.update(new_anchor_description=anchor, new_position=position)
     elif change < 0.95 and title is not None:
         new_title = ctx.title()
         message = rng.choice([f"rename {target} to {new_title}",
@@ -491,12 +507,13 @@ def add_event_rule(ctx: Context) -> tuple[str, Call]:
         title = ctx.long_title()
     at = say_time(rng, start) if start is not None else ""
     lasts = say_duration(rng, duration) if duration is not None else ""
+    verb = misspell(rng, "lasts", chance=0.35)
     if start is not None and duration is not None:
         message = rng.choice([
-            f"I always have {title} {at} and it lasts {lasts}",
+            f"I always have {title} {at} and it {verb} {lasts}",
             f"{title} is usually {at} for {lasts}",
-            f"{title} usually starts {at} and lasts {lasts}",
-            f"usually {title} starts {at} and lasts for {lasts}",
+            f"{title} usually starts {at} and {verb} {lasts}",
+            f"usually {title} starts {at} and {verb} for {lasts}",
         ])  # fmt: skip
     elif start is not None:
         message = rng.choice([
@@ -505,9 +522,9 @@ def add_event_rule(ctx: Context) -> tuple[str, Call]:
         ])  # fmt: skip
     else:
         message = rng.choice([
-            f"{title} always lasts {lasts}", f"{title} usually takes {lasts}",
-            f"usually {title} lasts {lasts}", f"{title} usually lasts {lasts}",
-            f"remember that {title} lasts {lasts}",
+            f"{title} always {verb} {lasts}", f"{title} usually takes {lasts}",
+            f"usually {title} {verb} {lasts}", f"{title} usually {verb} {lasts}",
+            f"remember that {title} {verb} {lasts}",
         ])  # fmt: skip
     return message, _put(
         call, trigger_title=title, typical_start=hhmm(start) if start is not None else None,
@@ -569,7 +586,7 @@ def remove_event_rule(ctx: Context) -> tuple[str, Call]:
     title = ctx.title()
     if kind < 0.55:
         # "remove lavoro rule": the usual time and duration, and the rules, of one event
-        verb = misspell(rng, rng.choice(["remove", "delete", "forget"]), chance=0.25)
+        verb = misspell(rng, rng.choice(["remove", "delete", "forget"]), chance=0.4)
         message = rng.choice([
             f"{verb} {title} rule", f"{verb} the {title} rule", f"{verb} the rule of {title}",
             f"there is a rule about {title}, {verb} it", f"{verb} the rules of {title}",
@@ -612,8 +629,8 @@ def none(ctx: Context) -> tuple[str, Call]:
 
 
 GENERATORS: dict[str, tuple[float, Callable[[Context], tuple[str, Call]]]] = {
-    "add_event": (0.28, add_event),
-    "add_event_relative": (0.08, add_event_relative),
+    "add_event": (0.26, add_event),
+    "add_event_relative": (0.1, add_event_relative),
     "update_event": (0.18, update_event),
     "remove_event": (0.1, remove_event),
     "get_schedule": (0.07, get_schedule),

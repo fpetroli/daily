@@ -39,7 +39,13 @@ from daily.services.habits import (
     mark_proposed,
     next_habit_proposal,
 )
-from daily.services.relative import RelativeNeedsInfo, create_event_relative
+from daily.services.relative import (
+    AnchorAmbiguous,
+    AnchorNotFound,
+    RelativeNeedsInfo,
+    create_event_relative,
+)
+from daily.services.resolver import ResolveError
 from daily.services.rules import (
     GAP_TITLE,
     AddEventRuleSuccess,
@@ -58,6 +64,7 @@ from daily.services.schedule import (
     remove_event,
     update_event,
 )
+from daily.services.types import EventInfo
 
 Executable = Executed | MissingField | NoAction
 
@@ -257,7 +264,10 @@ def _update_event(
     new_duration = in_minutes(call.new_duration_hours, call.new_duration_minutes)
     shift = in_minutes(call.shift_hours, call.shift_minutes)
     extend = in_minutes(call.extend_hours, call.extend_minutes)
-    changes = (call.new_time, call.new_end_time, new_duration, shift, extend, call.new_title)
+    changes = (
+        call.new_time, call.new_end_time, new_duration, shift, extend, call.new_title,
+        call.new_anchor_description,
+    )  # fmt: skip
     if all(change is None for change in changes):
         return MissingField(call, "change", subject=call.event_description)
     event_date = call.event_date or event_day(
@@ -268,6 +278,19 @@ def _update_event(
     day = call.new_date or event_date
     new_start = combine_date_and_time(day, call.new_time) if call.new_time else None
     new_end = combine_date_and_time(day, call.new_end_time) if call.new_end_time else None
+    next_to = None
+    if call.new_anchor_description is not None:
+        if call.new_position is None:
+            return MissingField(call, "new_position", subject=call.event_description)
+        resolved = repos.resolver.resolve(description=call.new_anchor_description, date=day)
+        if resolved.error == ResolveError.NOT_FOUND:
+            return Executed(call, AnchorNotFound())
+        if resolved.error == ResolveError.AMBIGUOUS:
+            candidates = tuple(EventInfo.from_event(e) for e in resolved.candidates)
+            return Executed(call, AnchorAmbiguous(candidates))
+        assert resolved.event is not None
+        anchor = resolved.event
+        next_to = (call.new_position, anchor.end if call.new_position == "after" else anchor.start)
     outcome = update_event(
         repos,
         event_description=call.event_description or "",
@@ -280,6 +303,7 @@ def _update_event(
         shift_minutes=shift,
         extend_minutes=extend,
         new_title=call.new_title,
+        next_to=next_to,
     )
     return Executed(call, outcome)
 

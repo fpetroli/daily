@@ -35,6 +35,9 @@ _BEFORE = frozenset({"before", "befor", "bfore", "beforehand"})
 _FILLER = frozenset({
     "add", "put", "also", "and", "it", "please", "the", "a", "an", "today", "tomorrow", "at",
     "for", "min", "mins", "minute", "minutes", "hour", "hours", "h", "lasts", "lasting",
+    # durations in words: "for twenty minutes", "an hour and a half"
+    "of", "half", "quarter", "quarters", "one", "two", "three", "four", "five", "six", "ten",
+    "fifteen", "twenty", "thirty", "forty", "fifty", "sixty", "ninety",
 })  # fmt: skip
 
 

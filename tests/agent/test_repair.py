@@ -153,6 +153,14 @@ def test_every_way_the_model_read_it_gives_the_same_call():
             assert (result["anchor_description"], result["position"]) == ("sveglia", "after")
 
 
+def test_a_duration_in_words_is_not_an_event():
+    call = {"tool": "add_event_relative", "title": "tea", "position": "after"}
+
+    result = fixed(call, "Add tea next for twenty minutes", last_event=SVEGLIA)
+
+    assert result["anchor_description"] == "sveglia"
+
+
 def test_before_alone_is_placed_before_the_last_event():
     call = {"tool": "add_event", "title": "nanne"}
 

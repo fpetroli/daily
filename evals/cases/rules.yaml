@@ -111,3 +111,10 @@
     defaults: [[gym, "07:00", 90]]
   call: {tool: remove_event_rule, trigger_title: gym}
   kind: remove_event_rule_ambiguous
+
+# From the reports of real use (2026-11): the phone corrects "lasta" into "l'asta".
+- id: rules-19
+  say: "Usually travel l'asta 3h and 30min"
+  call: {tool: add_event_rule, trigger_title: travel, typical_duration_hours: 3, typical_duration_minutes: 30}
+  defaults: {travel: [null, 210]}
+

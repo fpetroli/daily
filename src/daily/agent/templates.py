@@ -310,7 +310,11 @@ def _render_outcome(executed: Executed, today: date) -> Reply:
         case RelativeNeedsInfo():
             return Reply("I need to know relative to what, and for how long.", expects_reply=True)
         case AnchorNotFound():
-            description = call.anchor_description if isinstance(call, AddEventRelativeCall) else ""
+            description = (
+                call.anchor_description
+                if isinstance(call, AddEventRelativeCall)
+                else getattr(call, "new_anchor_description", None)
+            )
             return Reply(
                 f"I can't find any event {_q(description or '?')} in the schedule "
                 f"{_on(_call_date(call, today), today)}.",
@@ -378,7 +382,7 @@ def _render_outcome(executed: Executed, today: date) -> Reply:
 
 
 def _call_date(call: object, today: date) -> date | str:
-    return getattr(call, "date", None) or today
+    return getattr(call, "date", None) or getattr(call, "new_date", None) or today
 
 
 # --- creation, change, deletion --------------------------------------------------------
@@ -839,7 +843,7 @@ def _missing_field(missing: MissingField) -> Reply:
                 f"Relative to which event do you want to place {_name(subject)}?",
                 expects_reply=True,
             )
-        case "position":
+        case "position" | "new_position":
             return Reply(
                 f"Does {_name(subject)} go before or after?",
                 BEFORE_AFTER,

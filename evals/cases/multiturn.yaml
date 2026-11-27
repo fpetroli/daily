@@ -297,3 +297,43 @@
     - {say: "remove the rule where breakfast is right before wake-up", call: {tool: remove_event_rule, trigger_title: breakfast, related_title: wake-up}, kind: remove_event_rule_success}
     - {say: "usually breakfast is after wake-up", call: {tool: add_event_rule, trigger_title: breakfast, related_title: wake-up, position: after}, kind: add_event_rule_success}
   # The same pair as in the seed, now "after": the rules at the end are the seed's again.
+
+# From the reports of real use (2026-11): "after" first, "for N" after a reference, a misspelt
+# removal after another turn, and "after"/"then" with no event named.
+- id: multiturn-36
+  seed: {defaults: [[nanne, null, 30]]}
+  turns:
+    - {say: "Add dinner at 20 for 1 hour", call: {tool: add_event, title: dinner, time: "20:00", duration_hours: 1}, kind: event_created}
+    - {say: "After dinner add nanne", call: {tool: add_event_relative, title: nanne, anchor_description: dinner, position: after}, kind: event_created}
+  added: [[dinner, "{today}T20:00", "{today}T21:00"], [nanne, "{today}T21:00", "{today}T21:30"]]
+
+- id: multiturn-37
+  turns:
+    - {say: "Add travel at 18 for 3 hours", call: {tool: add_event, title: travel, time: "18:00", duration_hours: 3}, kind: event_created}
+    - {say: "Add dinner after travel for 30 min", call: {tool: add_event_relative, title: dinner, anchor_description: travel, position: after, duration_minutes: 30}, kind: event_created}
+  added: [[travel, "{today}T18:00", "{today}T21:00"], [dinner, "{today}T21:00", "{today}T21:30"]]
+
+- id: multiturn-38
+  split: holdout
+  seed: {defaults: [[lavoro, "09:00", 540]]}
+  turns:
+    - {say: "Add gym tomorrow at 7 for an hour", call: {tool: add_event, title: gym, date: "{tomorrow}", time: "07:00", duration_hours: 1}, kind: event_created}
+    - {say: "Delite lavoro rule", call: {tool: remove_event_rule, trigger_title: lavoro}, kind: remove_event_rule_success}
+  added: [[gym, "{tomorrow}T07:00", "{tomorrow}T08:00"]]
+  defaults_removed: [lavoro]
+
+- id: multiturn-39
+  seed: {defaults: [[breakfast, null, 30]]}
+  turns:
+    - {say: "Add gym at 7 for 1 hour", call: {tool: add_event, title: gym, time: "07:00", duration_hours: 1}, kind: event_created}
+    - {say: "Then add breakfast", call: {tool: add_event_relative, title: breakfast, position: after}, kind: event_created}
+  added: [[gym, "{today}T07:00", "{today}T08:00"], [breakfast, "{today}T08:00", "{today}T08:30"]]
+
+- id: multiturn-40
+  split: holdout
+  seed: {defaults: [[breakfast, null, 30]]}
+  turns:
+    - {say: "Add sveglia tomorrow at 7e30 for 5 min", call: {tool: add_event, title: sveglia, date: "{tomorrow}", time: "07:30", duration_minutes: 5}, kind: event_created}
+    - {say: "After add breakfast", call: {tool: add_event_relative, title: breakfast, position: after}, kind: event_created}
+  added: [[sveglia, "{tomorrow}T07:30", "{tomorrow}T07:35"], [breakfast, "{tomorrow}T07:35", "{tomorrow}T08:05"]]
+
