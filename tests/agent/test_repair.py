@@ -37,6 +37,15 @@ def test_every_title_field_is_checked():
     assert (result["title"], result["anchor_description"]) == ("doccia", "spesa")
 
 
+def test_the_reference_of_a_move_is_checked():
+    call = {
+        "tool": "update_event", "event_description": "dinner",
+        "new_anchor_description": "docchia", "new_position": "after",
+    }  # fmt: skip
+
+    assert fixed(call, "Move dinner after doccia")["new_anchor_description"] == "doccia"
+
+
 def test_invented_words_of_a_title_are_dropped():
     call = {
         "tool": "add_event_rule", "trigger_title": "travel to the USA",
@@ -88,6 +97,40 @@ def test_an_end_proposed_by_the_question_is_kept():
     question = 'Shall I also add "shower" tomorrow from 19:00 to 19:15?'
 
     assert fixed(call, "yes", question=question)["end_time"] == "19:15"
+
+
+# --- position of a rule ---------------------------------------------------------------
+
+
+def test_a_usual_duration_loses_a_position_the_message_does_not_say():
+    call = {
+        "tool": "add_event_rule", "trigger_title": "travel to the airport", "position": "after",
+        "offset_hours": 3, "offset_minutes": 30, "typical_duration_hours": 3,
+        "typical_duration_minutes": 30,
+    }  # fmt: skip
+
+    assert fixed(call, "Usually travel l'asta 3h and 30min") == {
+        "tool": "add_event_rule", "trigger_title": "travel", "typical_duration_hours": 3,
+        "typical_duration_minutes": 30,
+    }  # fmt: skip
+
+
+def test_a_position_the_message_says_stays():
+    call = {
+        "tool": "add_event_rule", "trigger_title": "stretching", "related_title": "gym",
+        "position": "after", "typical_duration_minutes": 10,
+    }  # fmt: skip
+
+    assert fixed(call, "stretching always after gym for 10 min")["position"] == "after"
+
+
+def test_a_rule_with_only_a_position_is_left_to_the_model():
+    call = {
+        "tool": "add_event_rule", "trigger_title": "stretching", "related_title": "gym",
+        "position": "after",
+    }  # fmt: skip
+
+    assert fixed(call, "stretching always goes near gym")["position"] == "after"
 
 
 # --- answers ---------------------------------------------------------------------------

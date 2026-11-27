@@ -17,11 +17,11 @@ import re
 from dataclasses import dataclass
 
 from daily.agent.parser import Exchange
-from daily.agent.schemas import AddEventCall, AddEventRelativeCall, ToolCall
+from daily.agent.schemas import AddEventCall, AddEventRelativeCall, AddEventRuleCall, ToolCall
 
 _TITLE_FIELDS = (
     "title", "event_description", "anchor_description", "trigger_title", "related_title",
-    "new_title",
+    "new_title", "new_anchor_description",
 )  # fmt: skip
 # How close a written word must be to a word of the message to be a typo of it.
 _SIMILAR = 0.75
@@ -67,6 +67,7 @@ class Conversation:
 def repair(call: ToolCall, conversation: Conversation) -> ToolCall:
     call = _said_titles(call, conversation)
     call = _said_end(call, conversation)
+    call = _said_position(call, conversation)
     call = _completed_from_pending(call, conversation)
     return _implicit_anchor(call, conversation)
 
@@ -129,6 +130,29 @@ def _said_end(call: ToolCall, conversation: Conversation) -> ToolCall:
     if _END_WORDS.search(text):
         return call
     return call.model_copy(update={"end_time": None})
+
+
+# --- position of a rule ---------------------------------------------------------------
+
+_RULE_PLACE = ("position", "offset_hours", "offset_minutes", "gap_hours", "gap_minutes")
+
+
+def _said_position(call: ToolCall, conversation: Conversation) -> ToolCall:
+    """A usual time or duration with a position the message never says: "usually travel
+    lasts 3h and 30min" is a duration, not a gap after travel. Without a usual value left the
+    call is left to the model."""
+    if not isinstance(call, AddEventRuleCall) or call.position is None:
+        return call
+    usual = (
+        call.typical_start, call.typical_end, call.typical_duration_hours,
+        call.typical_duration_minutes,
+    )  # fmt: skip
+    if all(value is None for value in usual):
+        return call
+    words = normalize(f"{conversation.message} {conversation.question or ''}").split()
+    if (_AFTER | _BEFORE).intersection(words):
+        return call
+    return call.model_copy(update=dict.fromkeys(_RULE_PLACE))
 
 
 # --- answers ---------------------------------------------------------------------------
